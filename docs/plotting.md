@@ -154,7 +154,7 @@ show_history(history, save_path="results/training_history.png", show_plot=True)
 ```python
 import jax.numpy as jnp
 from mpinn.config import PhysicsParams, TrainConfig
-from mpinn.pinn_core import FCNet, PINN
+from mpinn.pinn_core import MLP, PINN
 from mpinn.pde import line_1d
 from mpinn.bc import dirichlet_bc
 from mpinn.geom import Interval
@@ -177,7 +177,7 @@ config = TrainConfig(
 )
 
 # 2. Создание модели
-net = FCNet(
+net = MLP(
     din=1,
     dmid=config.hidden_features,
     dout=1,

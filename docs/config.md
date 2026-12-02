@@ -236,7 +236,7 @@ DEFAULT_TRAIN_CONFIG = {
 
 ```python
 from mpinn.config import PhysicsParams, TrainConfig, get_activation, get_optimizer
-from mpinn.pinn_core import FCNet, PINN
+from mpinn.pinn_core import MLP, PINN
 from mpinn.geom import Interval
 import flax.nnx as nnx
 
@@ -260,7 +260,7 @@ config = TrainConfig(
 act_fn = get_activation(config.activation_name)
 optimizer = get_optimizer(config.opt_name, config.lr)
 
-net = FCNet(
+net = MLP(
     din=1,
     dmid=config.hidden_features,
     dout=1,

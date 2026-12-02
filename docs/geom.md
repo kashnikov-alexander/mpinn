@@ -353,7 +353,7 @@ x_points = geometry.sample_interior(100, method="random", rng=key)
 import jax.numpy as jnp
 import flax.nnx as nnx
 import optax
-from pinn_core import FCNet, PINN
+from pinn_core import MLP, PINN
 from pde import line_1d
 from bc import dirichlet_bc
 from analytic import line_1d_dirichlet_exact
@@ -380,7 +380,7 @@ print(f"Форма точек коллокации: {x_collocation.shape}")
 # (102, 1) - 100 внутренних + 2 граничные
 
 # Создание и обучение модели
-net = FCNet(1, 50, 1, 4, nnx.tanh, nnx.Rngs(0))
+net = MLP(1, 50, 1, 4, nnx.tanh, nnx.Rngs(0))
 pinn = PINN(net, optax.adam(1e-3), weights=[1.0, 1.0, 1.0])
 
 bc_left = lambda m: dirichlet_bc(m, phys.x0, phys.T0)

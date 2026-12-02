@@ -218,7 +218,7 @@ phys = PhysicsParams(x0=0.0, x1=1.0, T0=300.0, T1=400.0)
 ```python
 import jax.numpy as jnp
 from mpinn.config import PhysicsParams, TrainConfig
-from mpinn.pinn_core import FCNet, PINN
+from mpinn.pinn_core import MLP, PINN
 from mpinn.pde import line_1d
 from mpinn.bc import dirichlet_bc
 from mpinn.geom import Interval
@@ -280,7 +280,7 @@ config = TrainConfig(
     num_points=150,  # Больше точек для лучшего разрешения источника
 )
 
-net = FCNet(
+net = MLP(
     din=1,
     dmid=config.hidden_features,
     dout=1,

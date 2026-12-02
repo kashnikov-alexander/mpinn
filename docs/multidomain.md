@@ -27,7 +27,7 @@ MPINN(nets, opt, weights, phys, n_collocation=100, rng=None)
 
 | Параметр | Тип | Описание |
 |----------|-----|----------|
-| `nets` | tuple[FCNet] | Нейронные сети (по одной на каждый домен) |
+| `nets` | tuple[MLP] | Нейронные сети (по одной на каждый домен) |
 | `opt` | optax.GradientTransformation | Оптимизатор |
 | `weights` | list[float] | Веса компонентов потерь |
 | `phys` | object | Физические параметры |
@@ -281,7 +281,7 @@ phys = PhysicsMulti()
 # Создание нейронных сетей (по одной на домен)
 rngs = nnx.Rngs(0)
 nets = tuple(
-    FCNet(din=1, dmid=50, dout=1, num_layers=4, activation=nnx.tanh, rngs=rngs)
+    MLP(din=1, dmid=50, dout=1, num_layers=4, activation=nnx.tanh, rngs=rngs)
     for _ in range(len(phys.all_lambdas))
 )
 
@@ -333,7 +333,7 @@ class PhysicsThreeLayers:
 phys = PhysicsThreeLayers()
 
 # Три нейронные сети
-nets = tuple(FCNet(1, 50, 1, 4, nnx.tanh, nnx.Rngs(i)) for i in range(3))
+nets = tuple(MLP(1, 50, 1, 4, nnx.tanh, nnx.Rngs(i)) for i in range(3))
 
 # Веса: [pde×3, bc_left, bc_right, interface×2] = 7 компонентов
 weights = [1.0] * 7
