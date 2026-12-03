@@ -10,6 +10,17 @@ import numpy as np
 from ..core.data import MultiDomainData
 from ..core.train import predict
 
+from collections.abc import Callable
+import jax.numpy as jnp
+import numpy as np
+import plotly.graph_objects as go
+
+try:
+    from skimage.measure import marching_cubes
+except ImportError:
+    marching_cubes = None
+
+
 
 _DOMAIN_PALETTE = ("#d62728", "#2ca02c", "#9467bd", "#1f77b4", "#ff7f0e", "#8c564b")
 
@@ -282,3 +293,141 @@ def plot_3d_slices(
     fig.suptitle(title, fontsize=12, fontweight="bold")
     fig.tight_layout()
     _finalize_figure(fig, save_path)
+
+
+def _extract_isosurface(phi_grid: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Извлекает замкнутую триангулированную поверхность уровня `phi == 0`."""
+    if marching_cubes is not None:
+        spacing = (hi - lo) / (np.asarray(phi_grid.shape) - 1)
+        verts, faces, _, _ = marching_cubes(phi_grid, level=0.0, spacing=tuple(spacing))
+        return verts + lo, faces
+
+    inside = phi_grid <= 0.0
+    nx, ny, nz = inside.shape
+    dx = (hi - lo) / np.array([nx, ny, nz], dtype=float)
+    verts_list, faces_list = [], []
+    v_offset = 0
+
+    shifts = [
+        (0, -1, np.array([[0, 0, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1]])),
+        (0, +1, np.array([[1, 0, 0], [1, 0, 1], [1, 1, 1], [1, 1, 0]])),
+        (1, -1, np.array([[0, 0, 0], [0, 0, 1], [1, 0, 1], [1, 0, 0]])),
+        (1, +1, np.array([[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]])),
+        (2, -1, np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]])),
+        (2, +1, np.array([[0, 0, 1], [0, 1, 1], [1, 1, 1], [1, 0, 1]])),
+    ]
+    for axis, direction, quad in shifts:
+        padded = np.pad(inside, 1, constant_values=False)
+        sl_curr = [slice(1, -1)] * 3
+        sl_nbr = [slice(1, -1)] * 3
+        end_idx = (nx if axis == 0 else (ny if axis == 1 else nz)) + 1 + direction
+        sl_nbr[axis] = slice(1 + direction, end_idx)
+        exposed = padded[tuple(sl_curr)] & (~padded[tuple(sl_nbr)])
+        idx = np.argwhere(exposed)
+        if len(idx) == 0:
+            continue
+        corners = idx[:, None, :] + quad[None, :, :]
+        v = lo + corners.reshape(-1, 3) * dx
+        n_q = len(idx)
+        base = v_offset + np.arange(n_q)[:, None] * 4
+        f1 = np.column_stack([base[:, 0], base[:, 1], base[:, 2]])
+        f2 = np.column_stack([base[:, 0], base[:, 2], base[:, 3]])
+        verts_list.append(v)
+        faces_list.extend([f1, f2])
+        v_offset += 4 * n_q
+
+    if not verts_list:
+        return np.zeros((0, 3)), np.zeros((0, 3), dtype=int)
+    return np.vstack(verts_list), np.vstack(faces_list)
+
+
+def plot_3d_surfaces(
+    model,
+    data_or_geoms,
+    cutaway: str | Callable | None = "quarter",
+    resolution: int = 75,
+    title: str = "3D Распределение температуры",
+    colorscale: str = "Jet",
+    save_path: str | None = None,
+) -> go.Figure:
+    """Универсальная 3D-визуализация одиночных и многорегиональных геометрий с разрезом."""
+    geoms = data_or_geoms.geometries if hasattr(data_or_geoms, "geometries") else tuple(data_or_geoms)
+    submodels = model.submodels if hasattr(model, "submodels") else (model,)
+
+    all_lo = np.min([np.asarray(g.bounds[0]) for g in geoms], axis=0)
+    all_hi = np.max([np.asarray(g.bounds[1]) for g in geoms], axis=0)
+    center = 0.5 * (all_lo + all_hi)
+    pad = 0.04 * np.maximum(all_hi - all_lo, 1e-6)
+    lo = all_lo - pad
+    hi = all_hi + pad
+
+    xs = np.linspace(lo[0], hi[0], resolution)
+    ys = np.linspace(lo[1], hi[1], resolution)
+    zs = np.linspace(lo[2], hi[2], resolution)
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+    grid_pts = jnp.asarray(np.column_stack([X.ravel(), Y.ravel(), Z.ravel()]))
+
+    if cutaway == "quarter":
+        clip_phi = np.maximum(-(np.asarray(grid_pts[:, 0]) - center[0]), -(np.asarray(grid_pts[:, 1]) - center[1]))
+    elif cutaway == "half":
+        clip_phi = -(np.asarray(grid_pts[:, 1]) - center[1])
+    elif cutaway == "octant":
+        clip_phi = np.minimum.reduce([
+            np.asarray(grid_pts[:, 0]) - center[0],
+            np.asarray(grid_pts[:, 1]) - center[1],
+            np.asarray(grid_pts[:, 2]) - center[2],
+        ])
+    elif callable(cutaway):
+        clip_phi = np.asarray(cutaway(grid_pts)).ravel()
+    else:
+        clip_phi = np.full((len(grid_pts),), -1.0)
+
+    meshes = []
+    t_min, t_max = np.inf, -np.inf
+
+    for m_idx, (geom, pinn_m) in enumerate(zip(geoms, submodels)):
+        geom_phi = np.asarray(geom.sdf(grid_pts)).ravel()
+        vis_phi = np.maximum(geom_phi, clip_phi).reshape(resolution, resolution, resolution)
+        verts, faces = _extract_isosurface(vis_phi, lo, hi)
+        if len(verts) == 0:
+            continue
+        T_vals = np.asarray(pinn_m(jnp.asarray(verts))).ravel()
+        t_min = min(t_min, float(np.nanmin(T_vals)))
+        t_max = max(t_max, float(np.nanmax(T_vals)))
+        meshes.append((m_idx, verts, faces, T_vals))
+
+    fig = go.Figure()
+    for idx, (m_idx, verts, faces, T_vals) in enumerate(meshes):
+        fig.add_trace(
+            go.Mesh3d(
+                x=verts[:, 0],
+                y=verts[:, 1],
+                z=verts[:, 2],
+                i=faces[:, 0],
+                j=faces[:, 1],
+                k=faces[:, 2],
+                intensity=T_vals,
+                colorscale=colorscale,
+                cmin=t_min,
+                cmax=t_max,
+                showscale=(idx == 0),
+                colorbar=dict(title="T, К") if idx == 0 else None,
+                flatshading=False,
+                name=f"Домен {m_idx}",
+            )
+        )
+
+    fig.update_layout(
+        title=title,
+        scene=dict(
+            xaxis_title="X, м",
+            yaxis_title="Y, м",
+            zaxis_title="Z, м",
+            aspectmode="data",
+        ),
+        margin=dict(l=0, r=0, b=0, t=40),
+    )
+    if save_path:
+        fig.write_html(save_path)
+    fig.show()
+    return fig
