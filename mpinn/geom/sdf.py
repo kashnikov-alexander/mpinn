@@ -33,7 +33,7 @@ def csg_difference(a: jax.Array, b: jax.Array) -> jax.Array:
 
 
 class SDFGeometry(eqx.Module):
-    """Универсальная 2D/3D геометрия на основе Signed Distance Function (SDF)."""
+    """Универсальная 1D/2D/3D геометрия на основе Signed Distance Function (SDF)."""
 
     sdf_fn: Callable = eqx.field(static=True)
     bounds: tuple[jax.Array, jax.Array]

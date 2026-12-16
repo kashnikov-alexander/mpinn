@@ -30,6 +30,21 @@ def _sdf_cylinder_z(x: jax.Array, center_xy: jax.Array, r: float, z0: float, z1:
     )
 
 
+def Interval(x0: float = 0.0, x1: float = 1.0) -> SDFGeometry:
+    """1D отрезок [x0, x1] в формате SDFGeometry с гранями 'left' и 'right'."""
+    if float(x1) <= float(x0):
+        raise ValueError(f"Некорректные границы интервала: x0={x0}, x1={x1}")
+    lo = jnp.array([x0])
+    hi = jnp.array([x1])
+    return SDFGeometry(
+        sdf_fn=lambda x: _sdf_box(x, lo, hi),
+        bounds=(lo, hi),
+        primitive_name="interval",
+        primitive_data={"lo": (float(x0),), "hi": (float(x1),)},
+    )
+
+
+
 def Box2D(x0: float, x1: float, y0: float, y1: float) -> SDFGeometry:
     lo = jnp.array([x0, y0])
     hi = jnp.array([x1, y1])
@@ -131,7 +146,7 @@ def HollowCylinder3D(
     outer = Cylinder3D(center_xy[0], center_xy[1], R_outer, z0, z1)
     if R_inner <= 0.0:
         return outer
-    inner = Cylinder3D(center_xy[0], center_xy[1], R_inner, z0 - 1e-3, z1 + 1e-3)
+    inner = Cylinder3D(center_xy[0], center_xy[1], R_inner, z0 - 1e-2, z1 + 1e-2)
     return outer - inner
 
 
@@ -146,6 +161,14 @@ def primitive_faces(
         if method == "uniform":
             return jnp.linspace(a, b, count).reshape(-1, 1)
         return jax.random.uniform(k, (count, 1), minval=a, maxval=b)
+
+    if name == "interval":
+        x0 = data["lo"][0]
+        x1 = data["hi"][0]
+        return {
+            "left": (jnp.full((n, 1), x0), jnp.full((n, 1), -1.0)),
+            "right": (jnp.full((n, 1), x1), jnp.full((n, 1), 1.0)),
+        }
 
     if name == "box2d":
         lo, hi = data["lo"], data["hi"]

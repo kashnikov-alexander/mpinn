@@ -1,19 +1,17 @@
 """Визуализация физических полей температуры и ошибок (1D-разрезы, 2D-контуры, 2D-сравнение и 3D-срезы)."""
 
 from __future__ import annotations
+
+from typing import Callable, Sequence
 import os
-from collections.abc import Callable
+
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
+import plotly.graph_objects as go
 
 from ..core.data import MultiDomainData
 from ..core.train import predict
-
-from collections.abc import Callable
-import jax.numpy as jnp
-import numpy as np
-import plotly.graph_objects as go
 
 try:
     from skimage.measure import marching_cubes
@@ -21,8 +19,111 @@ except ImportError:
     marching_cubes = None
 
 
-
 _DOMAIN_PALETTE = ("#d62728", "#2ca02c", "#9467bd", "#1f77b4", "#ff7f0e", "#8c564b")
+
+
+def _point_in_geom(geom, pts: jax.Array) -> np.ndarray:
+    """Возвращает булеву маску точек внутри геометрии независимо от имени метода."""
+    if hasattr(geom, "contains"):
+        return np.asarray(geom.contains(pts), dtype=bool)
+    if hasattr(geom, "is_inside"):
+        return np.asarray(geom.is_inside(pts), dtype=bool)
+    if hasattr(geom, "sdf"):
+        return np.asarray(geom.sdf(pts)) <= 0.0
+    raise AttributeError(f"У геометрии {type(geom).__name__} не найден метод проверки точек.")
+
+
+def _domain_interface_masks(data, grid_pts: jax.Array, resolution: int) -> tuple[list[np.ndarray], np.ndarray | None]:
+    """Строит маски доменов на сетке для отрисовки междоменных интерфейсов и внешней границы."""
+    geoms = getattr(data, "geometries", ())
+    if not geoms:
+        return [], None
+
+    domain_id = np.full(len(grid_pts), -1, dtype=int)
+    for idx, g in enumerate(geoms):
+        inside = _point_in_geom(g, grid_pts)
+        domain_id = np.where((domain_id == -1) & inside, idx, domain_id)
+
+    dom_grid = domain_id.reshape(resolution, resolution)
+    union_mask = (dom_grid >= 0).astype(float)
+
+    # Для каждого домена (кроме последнего) строим границу внутри объединения доменов
+    interface_fields: list[np.ndarray] = []
+    for i in range(len(geoms)):
+        for j in range(i + 1, len(geoms)):
+            pair_mask = (dom_grid == i) | (dom_grid == j)
+            if np.any(dom_grid == i) and np.any(dom_grid == j):
+                field = np.where(pair_mask, (dom_grid == i).astype(float), np.nan)
+                interface_fields.append(field)
+
+    return interface_fields, union_mask
+
+
+def plot_2d_comparison(
+    model,
+    data,
+    exact_fn: Callable | None = None,
+    x_bounds: tuple[float, float] | None = None,
+    y_bounds: tuple[float, float] | None = None,
+    resolution: int = 250,
+    show_boundary: bool = False,
+    title_prefix: str = "2D МФИНС",
+    titles: Sequence[str] = ("Аналитическое решение", "Решение МФИНС", "Абсолютная ошибка"),
+    save_path: str | None = None,
+):
+    """Отрисовка 2D-полей (аналитика, предсказание, ошибка) с автопостроением интерфейсов."""
+    if x_bounds is None or y_bounds is None:
+        all_lo = np.min([np.asarray(g.bounds[0]) for g in data.geometries], axis=0)
+        all_hi = np.max([np.asarray(g.bounds[1]) for g in data.geometries], axis=0)
+        x_bounds = x_bounds or (float(all_lo[0]), float(all_hi[0]))
+        y_bounds = y_bounds or (float(all_lo[1]), float(all_hi[1]))
+
+    xs = np.linspace(x_bounds[0], x_bounds[1], resolution)
+    ys = np.linspace(y_bounds[0], y_bounds[1], resolution)
+    X, Y = np.meshgrid(xs, ys)
+    grid_pts = jnp.asarray(np.column_stack([X.ravel(), Y.ravel()]))
+
+    T_pred = np.asarray(model.predict_domain(data.geometries, grid_pts)).reshape(resolution, resolution)
+
+    if exact_fn is not None:
+        T_exact = np.where(~np.isnan(T_pred), np.asarray(exact_fn(grid_pts)).reshape(resolution, resolution), np.nan)
+        panels = [
+            (T_exact, titles[0], None),
+            (T_pred, titles[1], None),
+            (np.abs(T_pred - T_exact), titles[2], 0.0),
+        ]
+    else:
+        panels = [(T_pred, titles[1], None)]
+
+    interface_fields, union_mask = _domain_interface_masks(data, grid_pts, resolution)
+
+    fig, axes = plt.subplots(1, len(panels), figsize=(5.5 * len(panels), 4.8))
+    if len(panels) == 1:
+        axes = [axes]
+
+    for ax, (field, subtitle, vmin) in zip(axes, panels):
+        im = ax.pcolormesh(X, Y, field, cmap="jet", shading="auto", vmin=vmin)
+        if show_boundary and union_mask is not None:
+            ax.contour(X, Y, union_mask, levels=[0.5], colors="black", linewidths=1.0)
+        for iface_field in interface_fields:
+            ax.contour(X, Y, iface_field, levels=[0.5], colors="white", linestyles="--", linewidths=1.0)
+
+        ax.set_aspect("equal")
+        ax.set_xlim(x_bounds)
+        ax.set_ylim(y_bounds)
+        ax.set_xlabel("X, м")
+        ax.set_ylabel("Y, м")
+        ax.set_title(subtitle)
+        fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04, label="T, К")
+
+    if title_prefix:
+        fig.suptitle(title_prefix, fontsize=13, y=1.02)
+
+    fig.tight_layout()
+    if save_path:
+        fig.savefig(save_path, dpi=200, bbox_inches="tight")
+    plt.show()
+    return fig, axes
 
 
 def _finalize_figure(fig, save_path: str | None = None, dpi: int = 150) -> None:
@@ -36,7 +137,7 @@ def _finalize_figure(fig, save_path: str | None = None, dpi: int = 150) -> None:
 
 
 def plot_1d_slice(
-    mpinn,
+    model,
     intervals: list[tuple[float, float]],
     exact_fn: Callable | None = None,
     axis: int = 0,
@@ -47,9 +148,10 @@ def plot_1d_slice(
     xlabel: str = "x, м",
     save_path: str | None = None,
 ) -> None:
-    """Строит 1D профиль решения MPINN по каждому слою (толстый цветной пунктир)
+    """Строит 1D профиль решения PINN / MPINN по каждому слою (толстый цветной пунктир)
     и накладывает аналитическое решение (сплошная синяя линия).
     """
+    submodels = model.submodels if hasattr(model, "submodels") else (model,)
     fig, ax = plt.subplots(figsize=(11.0, 5.2))
     dim = 1 + len(fixed_coords)
 
@@ -73,7 +175,7 @@ def plot_1d_slice(
             zorder=3,
         )
 
-    # 2. Предсказания MPINN по каждому домену крупным цветным пунктиром
+    # 2. Предсказания модели по каждому домену крупным цветным пунктиром
     for i, (a, b) in enumerate(intervals):
         eps = 1e-6 * max(abs(b - a), 1.0)
         s = jnp.linspace(a + eps, b - eps, n_points)
@@ -84,13 +186,13 @@ def plot_1d_slice(
             cols.append(s if d == axis else jnp.full_like(s, next(fixed_iter)))
         pts = jnp.column_stack(cols) if dim > 1 else s.reshape(-1, 1)
 
-        t_pred = np.asarray(mpinn.pinns[i](pts)).ravel()
+        t_pred = np.asarray(submodels[i](pts)).ravel()
         color = _DOMAIN_PALETTE[i % len(_DOMAIN_PALETTE)]
 
         if domain_labels and i < len(domain_labels):
             lbl = domain_labels[i]
         else:
-            lam_val = mpinn.pinns[i].lam
+            lam_val = submodels[i].lam
             lbl = f"lam={lam_val}" if not callable(lam_val) else f"Домен {i}"
 
         ax.plot(
@@ -151,79 +253,6 @@ def plot_2d_field(
     ax.set_ylabel("y, м")
     fig.tight_layout()
     _finalize_figure(fig, save_path)
-
-
-def plot_2d_comparison(
-    model,
-    data,
-    exact_fn=None,
-    x_bounds: tuple[float, float] | None = None,
-    y_bounds: tuple[float, float] | None = None,
-    resolution: int = 250,
-    boundaries: tuple[float, ...] = (),
-    interfaces: tuple[float, ...] = (),
-    title_prefix: str = "2D МФИНС",
-    titles: tuple[str, str, str] = ("Аналитическое решение", "Решение ФИНС", "Абсолютная ошибка"),
-    save_path: str | None = None,
-):
-    """Отрисовка 2D-полей (Аналитическое решение, Решение ФИНС, Абсолютная ошибка) в эталонном стиле."""
-    import jax.numpy as jnp
-    import matplotlib.pyplot as plt
-    import numpy as np
-
-    if x_bounds is None or y_bounds is None:
-        all_lo = np.min([np.asarray(g.bounds[0]) for g in data.geometries], axis=0)
-        all_hi = np.max([np.asarray(g.bounds[1]) for g in data.geometries], axis=0)
-        x_bounds = x_bounds or (float(all_lo[0]), float(all_hi[0]))
-        y_bounds = y_bounds or (float(all_lo[1]), float(all_hi[1]))
-
-    xs = np.linspace(x_bounds[0], x_bounds[1], resolution)
-    ys = np.linspace(y_bounds[0], y_bounds[1], resolution)
-    X, Y = np.meshgrid(xs, ys)
-    grid_pts = jnp.asarray(np.column_stack([X.ravel(), Y.ravel()]))
-
-    # Предсказание по доменам (точки вне области автоматически получают NaN и остаются белыми)
-    T_pred = np.asarray(model.predict_domain(data.geometries, grid_pts)).reshape(resolution, resolution)
-    inside_mask = ~np.isnan(T_pred)
-
-    if exact_fn is not None:
-        T_exact = np.asarray(exact_fn(grid_pts)).reshape(resolution, resolution)
-        T_exact = np.where(inside_mask, T_exact, np.nan)
-        T_err = np.abs(T_pred - T_exact)
-        panels = [
-            (T_exact, titles[0], None),
-            (T_pred, titles[1], None),
-            (T_err, titles[2], 0.0),
-        ]
-    else:
-        panels = [(T_pred, titles[1], None)]
-
-    fig, axes = plt.subplots(1, len(panels), figsize=(5.5 * len(panels), 4.8))
-    if len(panels) == 1:
-        axes = [axes]
-
-    theta = np.linspace(0, 2 * np.pi, 300)
-
-    for ax, (field, subtitle, vmin) in zip(axes, panels):
-        im = ax.pcolormesh(X, Y, field, cmap="jet", shading="auto", vmin=vmin)
-        for r_if in interfaces:
-            ax.plot(r_if * np.cos(theta), r_if * np.sin(theta), "--", color="white", linewidth=0.8, alpha=0.75)
-        ax.set_aspect("equal")
-        ax.set_xlim(x_bounds)
-        ax.set_ylim(y_bounds)
-        ax.set_xlabel("X, м")
-        ax.set_ylabel("Y, м")
-        ax.set_title(subtitle)
-        fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04, label="T, К")
-
-    if title_prefix:
-        fig.suptitle(title_prefix, fontsize=13, y=1.02)
-
-    fig.tight_layout()
-    if save_path:
-        fig.savefig(save_path, dpi=200, bbox_inches="tight")
-    plt.show()
-    return fig, axes
 
 
 def plot_3d_slices(
@@ -329,9 +358,9 @@ def _extract_isosurface(phi_grid: np.ndarray, lo: np.ndarray, hi: np.ndarray) ->
         corners = idx[:, None, :] + quad[None, :, :]
         v = lo + corners.reshape(-1, 3) * dx
         n_q = len(idx)
-        base = v_offset + np.arange(n_q)[:, None] * 4
-        f1 = np.column_stack([base[:, 0], base[:, 1], base[:, 2]])
-        f2 = np.column_stack([base[:, 0], base[:, 2], base[:, 3]])
+        b = v_offset + np.arange(n_q) * 4
+        f1 = np.column_stack([b, b + 1, b + 2])
+        f2 = np.column_stack([b, b + 2, b + 3])
         verts_list.append(v)
         faces_list.extend([f1, f2])
         v_offset += 4 * n_q
@@ -349,7 +378,7 @@ def plot_3d_surfaces(
     title: str = "3D Распределение температуры",
     colorscale: str = "Jet",
     save_path: str | None = None,
-) -> go.Figure:
+) -> None:
     """Универсальная 3D-визуализация одиночных и многорегиональных геометрий с разрезом."""
     geoms = data_or_geoms.geometries if hasattr(data_or_geoms, "geometries") else tuple(data_or_geoms)
     submodels = model.submodels if hasattr(model, "submodels") else (model,)
@@ -386,7 +415,8 @@ def plot_3d_surfaces(
     t_min, t_max = np.inf, -np.inf
 
     for m_idx, (geom, pinn_m) in enumerate(zip(geoms, submodels)):
-        geom_phi = np.asarray(geom.sdf(grid_pts)).ravel()
+        sdf_eval = getattr(geom, "sdf_fn", getattr(geom, "sdf", None))
+        geom_phi = np.asarray(sdf_eval(grid_pts)).ravel()
         vis_phi = np.maximum(geom_phi, clip_phi).reshape(resolution, resolution, resolution)
         verts, faces = _extract_isosurface(vis_phi, lo, hi)
         if len(verts) == 0:
@@ -430,4 +460,4 @@ def plot_3d_surfaces(
     if save_path:
         fig.write_html(save_path)
     fig.show()
-    return fig
+

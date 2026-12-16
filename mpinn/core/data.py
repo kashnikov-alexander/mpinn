@@ -1,29 +1,13 @@
-"""Контейнеры данных и конфигурации эксперимента: MultiDomainData и TrainConfig."""
+"""Контейнеры данных и конфигурации эксперимента: MultiDomainData."""
 
 from __future__ import annotations
-from dataclasses import dataclass
 from collections.abc import Callable
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 
-from ..phys.bc import DirichletBC, NeumannBC, RobinBC, InterfaceBC
+from ..phys.bc import InterfaceBC
 from ..phys.scaling import ScaleInfo, infer_scales
-
-
-@dataclass(frozen=True)
-class TrainConfig:
-    """Паспорт эксперимента и параметры запуска обучения."""
-    n_epochs: int = 10_000
-    batch_size: int | None = None
-    seed: int = 0
-    experiment_name: str = "mpinn_run"
-    geometry_type: str = ""
-    bc_type: str = ""
-    arch: str = ""
-    activation: str = "tanh"
-    optimizer: str = "adam"
-    lr_info: str = ""
 
 
 class MultiDomainData(eqx.Module):
@@ -32,7 +16,6 @@ class MultiDomainData(eqx.Module):
     colloc: tuple[jax.Array, ...]
     bcs: tuple[tuple[eqx.Module, ...], ...]
     interfaces: tuple[InterfaceBC, ...] = ()
-    sources: tuple = ()
     scales: ScaleInfo | None = None
     x_test: jax.Array | None = None
     y_exact: jax.Array | None = None
@@ -43,7 +26,6 @@ class MultiDomainData(eqx.Module):
         colloc: tuple[jax.Array, ...] | None = None,
         bcs: tuple | list | None = None,
         interfaces: tuple[InterfaceBC, ...] | list[InterfaceBC] = (),
-        sources: tuple | list = (),
         scales: ScaleInfo | None = None,
         x_test: jax.Array | None = None,
         y_exact: jax.Array | None = None,
@@ -75,10 +57,9 @@ class MultiDomainData(eqx.Module):
 
         self.bcs = tuple(() for _ in range(n_doms)) if bcs is None else tuple(tuple(b) for b in bcs)
         self.interfaces = tuple(interfaces)
-        self.sources = tuple(sources) if sources else (0.0,) * n_doms
 
         if scales is None and lams is not None:
-            self.scales = infer_scales(self.geometries, self.bcs, tuple(lams), self.sources, self.colloc)
+            self.scales = infer_scales(self.geometries, self.bcs, tuple(lams))
         else:
             self.scales = scales
 
@@ -128,7 +109,6 @@ class MultiDomainData(eqx.Module):
             colloc=new_colloc,
             bcs=tuple(new_bcs),
             interfaces=tuple(new_ifs),
-            sources=self.sources,
             scales=self.scales,
             x_test=self.x_test,
             y_exact=self.y_exact,

@@ -1,5 +1,6 @@
 from .sdf import SDFGeometry
 from .primitives import (
+    Interval,
     Box2D,
     Circle,
     Annulus2D,

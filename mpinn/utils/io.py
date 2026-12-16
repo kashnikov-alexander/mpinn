@@ -7,7 +7,7 @@ import equinox as eqx
 import jax
 import numpy as np
 
-from ..core.data import MultiDomainData, TrainConfig
+from ..core.data import MultiDomainData
 
 
 def _to_scalar(val):
@@ -42,43 +42,6 @@ def save_results_to_csv(
         if mode == "w":
             writer.writeheader()
         writer.writerow({k: cleaned.get(k, "") for k in fieldnames})
-
-
-def save_experiment(
-    model,
-    data: MultiDomainData,
-    cfg: TrainConfig,
-    metrics: dict[str, float],
-    training_time_sec: float,
-    csv_path: str | Path,
-    model_path: str | Path | None = None,
-) -> None:
-    """Автоматически собирает паспорт эксперимента из TrainConfig, MultiDomainData и метрик в CSV."""
-    row = {
-        "experiment_name": cfg.experiment_name,
-        "geometry_type": cfg.geometry_type,
-        "bc_type": cfg.bc_type,
-        "n_epochs": cfg.n_epochs,
-        "batch_size": cfg.batch_size if cfg.batch_size is not None else "full",
-        "training_time_sec": round(float(training_time_sec), 3),
-        "arch": cfg.arch,
-        "activation": cfg.activation,
-        "optimizer": cfg.optimizer,
-        "lr_info": cfg.lr_info,
-        "colloc_points": sum(len(x) for x in data.colloc),
-        "if_points": sum(len(iface.points) for iface in data.interfaces),
-        "bc_points": sum(len(bc.points) for bcs in data.bcs for bc in bcs),
-        "rl2": metrics.get("rl2", ""),
-        "max_error": metrics.get("max_error", ""),
-        "mae": metrics.get("mae", ""),
-        "rmse": metrics.get("rmse", ""),
-        "mse": metrics.get("mse", ""),
-        "mape": metrics.get("mape", ""),
-        "weights": tuple(round(float(w), 5) for w in model.weights),
-    }
-    save_results_to_csv(row, csv_path=csv_path, append=True)
-    if model_path is not None:
-        save_model(model_path, model)
 
 
 def save_model(path: str | Path, model: eqx.Module) -> None:

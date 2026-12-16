@@ -1,4 +1,4 @@
-from .data import TrainConfig, MultiDomainData
+from .data import MultiDomainData
 from .callbacks import (
     Callback,
     EarlyStopping,

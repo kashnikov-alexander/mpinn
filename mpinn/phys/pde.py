@@ -1,8 +1,21 @@
-"""Дифференциальные операторы стационарной теплопроводности (1D/2D/3D) с опцией обезразмеривания по lam."""
+"""Дифференциальные операторы стационарной теплопроводности (1D/2D/3D)."""
 
 from __future__ import annotations
+from collections.abc import Callable
+from functools import wraps
 import jax
 import jax.numpy as jnp
+
+
+def _pde_operator(fn: Callable) -> Callable:
+    """Позволяет вызывать оператор и напрямую `pde_fn=laplace`, и как фабрику `pde_fn=laplace(source_fn=...)`."""
+    @wraps(fn)
+    def wrapper(model=None, x: jax.Array | None = None, lam=None, **kwargs):
+        if model is None:
+            return lambda m, pts, l_val: fn(m, pts, l_val, **kwargs)
+        return fn(model, x, lam, **kwargs)
+
+    return wrapper
 
 
 def _lambda_and_derivative(T_pred: jax.Array, lam):
@@ -21,6 +34,7 @@ def _source(x: jax.Array, source_fn) -> jax.Array:
     return jnp.full((len(x),), source_fn)
 
 
+@_pde_operator
 def laplace(
     model,
     x: jax.Array,
@@ -28,9 +42,7 @@ def laplace(
     source_fn=0.0,
     normalize_by_lambda: bool = False,
 ) -> jax.Array:
-    """lam(T) * Laplacian(T) + lam'(T) * |grad T|^2 + f(x) = 0.
-    Использует forward-over-reverse (JVP), не вычисляя лишние смешанные производные гессиана.
-    """
+    """lam(T) * Laplacian(T) + lam'(T) * |grad T|^2 + f(x) = 0."""
     def predict_one(pt: jax.Array) -> jax.Array:
         return model(pt[None]).squeeze()
 
@@ -87,16 +99,19 @@ def _radial_1d(
     return residual
 
 
+@_pde_operator
 def line_1d(model, x: jax.Array, lam, source_fn=0.0, normalize_by_lambda: bool = False) -> jax.Array:
     """1D декартова геометрия: d/dx(lam * dT/dx) + f(x) = 0."""
     return _radial_1d(model, x, lam, curvature_dim=0, source_fn=source_fn, normalize_by_lambda=normalize_by_lambda)
 
 
+@_pde_operator
 def cylinder_1d(model, r: jax.Array, lam, source_fn=0.0, normalize_by_lambda: bool = False) -> jax.Array:
     """1D радиальный цилиндр: (1/r) * d/dr(r * lam * dT/dr) + f(r) = 0."""
     return _radial_1d(model, r, lam, curvature_dim=1, source_fn=source_fn, normalize_by_lambda=normalize_by_lambda)
 
 
+@_pde_operator
 def sphere_1d(model, r: jax.Array, lam, source_fn=0.0, normalize_by_lambda: bool = False) -> jax.Array:
     """1D радиальная сфера: (1/r^2) * d/dr(r^2 * lam * dT/dr) + f(r) = 0."""
     return _radial_1d(model, r, lam, curvature_dim=2, source_fn=source_fn, normalize_by_lambda=normalize_by_lambda)

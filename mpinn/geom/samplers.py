@@ -32,7 +32,7 @@ def sample_sdf_interior(
 ) -> jax.Array:
     """Гарантированно набирает ровно n_points точек внутри SDF-домена с сохранением стратификации."""
     lo, hi = geom.bounds
-    is_pure_box = (not geom.children) and (geom.primitive_name in ("box2d", "box3d"))
+    is_pure_box = (not geom.children) and (geom.primitive_name in ("interval", "box2d", "box3d"))
 
     def _draw_unit(subkey: jax.Array, count: int) -> jax.Array:
         if method in ("latin_hypercube", "sobol"):
@@ -126,7 +126,7 @@ def find_sdf_interface(
     n_points: int,
     rng: jax.Array,
     method: str = "random",
-    tol: float = 1e-3,
+    tol: float = 1e-5,
 ) -> tuple[jax.Array, jax.Array]:
     """Автоматически находит общую границу между geom_a и other и внешние нормали geom_a."""
     cand_n = max(n_points * 4, 512)
@@ -148,7 +148,9 @@ def find_sdf_interface(
             pts_all = jnp.vstack(pts_list)
             norms_all = jnp.vstack(norms_list)
             if len(pts_all) >= n_points:
-                return pts_all[:n_points], norms_all[:n_points]
+                k_perm = jax.random.fold_in(rng, 777)
+                perm = jax.random.permutation(k_perm, len(pts_all))[:n_points]
+                return pts_all[perm], norms_all[perm]
         cand_n *= 2
 
     raise ValueError("Не удалось найти общую границу с достаточным числом точек между двумя SDF-доменами.")

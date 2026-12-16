@@ -45,8 +45,8 @@ class MLP(eqx.Module):
         *,
         key: jax.Array,
     ):
-        if num_layers < 2:
-            raise ValueError(f"num_layers должен быть >= 2, получено {num_layers}")
+        if num_layers < 1:
+            raise ValueError(f"num_layers должен быть >= 1, получено {num_layers}")
         keys = jax.random.split(key, num_layers)
         dims = [din] + [dmid] * (num_layers - 1) + [dout]
         self.layers = tuple(

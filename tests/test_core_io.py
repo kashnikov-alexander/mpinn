@@ -3,11 +3,11 @@ import jax
 import jax.numpy as jnp
 import optax
 
-from mpinn.geom import Box2D
-from mpinn.phys import line_1d, DirichletBC, InterfaceBC
+from mpinn.geom import Box2D, Interval
+from mpinn.phys import line_1d, DirichletBC, InterfaceBC, infer_scales
 from mpinn.models import MLP, ScaledNet, PINN, MPINN
-from mpinn.core import MultiDomainData, TrainConfig, fit, evaluate
-from mpinn.utils import save_model, load_model, save_experiment
+from mpinn.core import MultiDomainData, fit, evaluate
+from mpinn.utils import save_model, load_model, save_results_to_csv
 
 
 def test_multidomain_slice_preserves_pytree_structure(rng_key):
@@ -36,43 +36,28 @@ def test_multidomain_slice_preserves_pytree_structure(rng_key):
 def test_1d_two_layer_wall_convergence_and_io(tmp_path, rng_key):
     # 1D двухслойная стенка: x in [0, 1] (lam=1), x in [1, 2] (lam=10)
     # T(0) = 300, T(2) = 410 => поток q = 100 => T(1) = 400
-    g0 = Box2D(0.0, 1.0, -0.5, 0.5)
-    g1 = Box2D(1.0, 2.0, -0.5, 0.5)
+    g0 = Interval(0.0, 1.0)
+    g1 = Interval(1.0, 2.0)
 
     x0 = jnp.linspace(0.0, 1.0, 50).reshape(-1, 1)
     x1 = jnp.linspace(1.0, 2.0, 50).reshape(-1, 1)
 
-    bc_l = [DirichletBC(points=jnp.array([[0.0]]), T=300.0)]
-    bc_r = [DirichletBC(points=jnp.array([[2.0]]), T=410.0)]
-    iface = InterfaceBC(
-        points=jnp.array([[1.0]]),
-        normals=jnp.array([[1.0]]),
-        pair_idx=(0, 1),
-        pair_names=("left", "right"),
-    )
+    bc_l = [DirichletBC.from_face(g0, "left", T=300.0, n_points=1, rng=rng_key)]
+    bc_r = [DirichletBC.from_face(g1, "right", T=410.0, n_points=1, rng=rng_key)]
+    iface = InterfaceBC.from_domains({"left": g0, "right": g1}, pair=("left", "right"), n_points=1, rng=rng_key)
 
     def exact_1d(x):
         xv = x.ravel()
         return jnp.where(xv <= 1.0, 300.0 + 100.0 * xv, 400.0 + 10.0 * (xv - 1.0)).reshape(-1, 1)
 
     x_test = jnp.linspace(0.0, 2.0, 100).reshape(-1, 1)
-    from mpinn.phys import infer_scales
     scales = infer_scales((g0, g1), (tuple(bc_l), tuple(bc_r)), lams=(1.0, 10.0))
 
-    # Используем 1D-совместимые обёртки геометрии для predict
-    class Interval1D:
-        def __init__(self, a, b):
-            self.a, self.b = a, b
-        def is_inside(self, x):
-            xv = x.ravel()
-            return (xv >= self.a) & (xv <= self.b)
-
     data = MultiDomainData(
-        geometries=(Interval1D(0.0, 1.0), Interval1D(1.0, 2.0)),
+        geometries=(g0, g1),
         colloc=(x0, x1),
         bcs=(tuple(bc_l), tuple(bc_r)),
         interfaces=(iface,),
-        sources=(0.0, 0.0),
         scales=scales,
         x_test=x_test,
         y_exact=exact_1d(x_test).ravel(),
@@ -101,9 +86,10 @@ def test_1d_two_layer_wall_convergence_and_io(tmp_path, rng_key):
     # Проверка сохранения/загрузки .eqx и CSV
     model_file = str(tmp_path / "test_model.eqx")
     csv_file = str(tmp_path / "results.csv")
-    cfg = TrainConfig(n_epochs=600, experiment_name="test_1d_wall", arch="3x32")
 
-    save_experiment(trained, data, cfg, metrics, training_time_sec=0.5, csv_path=csv_file, model_path=model_file)
+    save_model(model_file, trained)
+    save_results_to_csv({"rl2": metrics["rl2"], "max_error": metrics["max_error"]}, csv_path=csv_file)
+
     assert os.path.exists(model_file)
     assert os.path.exists(csv_file)
 

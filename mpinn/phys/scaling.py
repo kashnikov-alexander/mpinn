@@ -55,8 +55,6 @@ def infer_scales(
     geometries: tuple | list,
     bcs: tuple[tuple, ...],
     lams: tuple | list,
-    sources: tuple | list = (),
-    colloc: tuple[jax.Array, ...] = (),
 ) -> ScaleInfo:
     """Вычисляет изотропные масштабы L_ref, T_ref, T_scale и lam_refs по геометрии и ГУ."""
     bounds_pairs = [g.bounds for g in geometries]
@@ -99,20 +97,11 @@ def infer_scales(
 
     dt_flux = float(jnp.max(jnp.concatenate(neu_vals))) * L_ref / lam_min if neu_vals else 0.0
 
-    dt_source = 0.0
-    for i, src in enumerate(sources):
-        if callable(src) and i < len(colloc):
-            s_max = float(jnp.max(jnp.abs(jnp.asarray(src(colloc[i])).ravel())))
-        elif not callable(src):
-            s_max = abs(float(src))
-        else:
-            s_max = 0.0
-        dt_source = max(dt_source, s_max * (L_ref ** 2) / lam_min)
-
     return ScaleInfo(
         x_center=x_center,
         L_ref=L_ref,
         T_ref=T_ref,
-        T_scale=max(dt_known, dt_flux, dt_source, 1.0),
+        T_scale=max(dt_known, dt_flux, 1.0),
         lam_refs=lam_refs,
     )
+

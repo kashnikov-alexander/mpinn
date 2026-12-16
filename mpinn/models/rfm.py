@@ -7,7 +7,6 @@ import jax
 import jax.numpy as jnp
 
 from ..phys.bc import DirichletBC, NeumannBC, RobinBC, RadiationBC
-from ..phys.losses import _domain_losses, _interface_losses
 from .pinn import PINN
 
 
@@ -132,7 +131,6 @@ class MultiDomainRFM(eqx.Module):
             for i in range(n_doms)
         )
 
-        sources = data.sources if len(data.sources) == n_doms else (0.0,) * n_doms
         w_pde, w_dir, w_neu, w_rob, w_if_T, w_if_flux = [jnp.sqrt(max(float(w), 0.0)) for w in weights]
 
         def _build_nets(c_flat: jax.Array) -> tuple[_RFMDomainNet, ...]:
@@ -148,7 +146,7 @@ class MultiDomainRFM(eqx.Module):
             chunks = []
 
             for i, p_i in enumerate(pinns_c):
-                r_pde = p_i.pde_fn(p_i.net, data.colloc[i], p_i.lam, sources[i]).ravel()
+                r_pde = p_i.pde_fn(p_i.net, data.colloc[i], p_i.lam).ravel()
                 if sc is not None:
                     r_pde = r_pde / sc.pde_scale
                 chunks.append(w_pde * r_pde / jnp.sqrt(max(len(r_pde), 1)))

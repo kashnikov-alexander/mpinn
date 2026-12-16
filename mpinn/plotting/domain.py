@@ -26,7 +26,7 @@ def _collect_points(data_or_geom, interior_points, boundary_points, interface_po
             arr = _to_2d(pts)
             if len(arr) > 0:
                 base_name = domain_names[idx] if domain_names and idx < len(domain_names) else f"Домен {idx}"
-                subdomains.append((f"{base_name} (PDE: {len(arr)})", arr))
+                subdomains.append((f"{base_name }PDE ({len(arr)})", arr))
 
     if isinstance(data_or_geom, MultiDomainData):
         if interior_points is None:
@@ -82,7 +82,7 @@ def plot_domain(
     save_path: str | Path | None = None,
     show: bool = True,
 ):
-    """Отрисовывает 2D (Matplotlib) или интерактивный 3D (Plotly) домен с точками PDE, BC, интерфейсов и нормалями."""
+    """Отрисовывает 1D/2D (Matplotlib) или интерактивный 3D (Plotly) домен с точками PDE, BC, интерфейсов и нормалями."""
     dim, subdomains, bc_pts, if_pts, orig_pts, nrm_vecs = _collect_points(
         data_or_geom, interior_points, boundary_points, interface_points, normals, domain_names
     )
@@ -121,6 +121,59 @@ def plot_domain(
         return fig
 
     import matplotlib.pyplot as plt
+
+    if dim == 1:
+        fig, ax = plt.subplots(figsize=(10.5, 2.2))
+        all_x = []
+        for idx, (label, pts) in enumerate(subdomains):
+            x = pts[:, 0]
+            all_x.append(x)
+            ax.scatter(x, np.zeros_like(x), s=22, alpha=0.55, color=_PALETTE[idx % len(_PALETTE)], label=label, zorder=2)
+        if bc_pts is not None and len(bc_pts) > 0:
+            x_bc = bc_pts[:, 0]
+            all_x.append(x_bc)
+            ax.scatter(x_bc, np.zeros_like(x_bc), s=55, color="#d62728", zorder=4, label=f"BC ({len(x_bc)})")
+        if if_pts is not None and len(if_pts) > 0:
+            x_if = if_pts[:, 0]
+            all_x.append(x_if)
+            ax.scatter(x_if, np.zeros_like(x_if), s=55, marker="D", color="#ff7f0e", zorder=5, label=f"Интерфейсы ({len(x_if)})")
+        if show_normals and orig_pts is not None and nrm_vecs is not None:
+            ox = orig_pts[:, 0]
+            nx = nrm_vecs[:, 0]
+            x_cat = np.concatenate(all_x) if all_x else ox
+            x_span = max(float(np.max(x_cat) - np.min(x_cat)), 1.0)
+            ax.quiver(
+                ox,
+                np.zeros_like(ox),
+                nx,
+                np.zeros_like(nx),
+                angles="xy",
+                scale_units="xy",
+                scale=1.0 / max(normal_scale * x_span, 1e-8),
+                width=0.0035,
+                color="#111",
+                alpha=0.85,
+                zorder=6,
+                label="Нормали",
+            )
+
+        ax.set_yticks([])
+        ax.set_ylim(-0.4, 0.4)
+        ax.set_title(title, fontsize=12, fontweight="bold")
+        ax.set_xlabel("x")
+        ax.grid(True, linestyle="--", alpha=0.3)
+        ax.legend(frameon=True, loc="upper left", bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+
+        if save_path is not None:
+            out = Path(save_path)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out, dpi=150, bbox_inches="tight")
+        if show:
+            plt.show()
+            plt.close(fig)
+            return None
+        return fig
 
     fig, ax = plt.subplots(figsize=(9.5, 6.5))
     for idx, (label, pts) in enumerate(subdomains):

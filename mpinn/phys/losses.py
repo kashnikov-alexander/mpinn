@@ -41,12 +41,11 @@ def _domain_losses(
     pinn,
     x_colloc,
     bcs: tuple,
-    source_fn=0.0,
     scales: ScaleInfo | None = None,
     criterion: Callable = mse,
 ):
     """Считает безразмерные (L_pde, L_dir, L_neu, L_rob) для одного домена."""
-    res_pde = pinn.pde_fn(pinn.net, x_colloc, pinn.lam, source_fn)
+    res_pde = pinn.pde_fn(pinn.net, x_colloc, pinn.lam)
     if scales is not None:
         res_pde = res_pde / scales.pde_scale
     L_pde = criterion(res_pde)
@@ -121,11 +120,10 @@ class StandardLoss(Loss):
     def __call__(self, model, data, step: int | jax.Array = 0):
         submodels = model.submodels
         scales = data.scales
-        sources = data.sources if len(data.sources) == len(submodels) else (0.0,) * len(submodels)
 
         terms = [
-            _domain_losses(p, x, b, s, scales, criterion=self.criterion)
-            for p, x, b, s in zip(submodels, data.colloc, data.bcs, sources)
+            _domain_losses(p, x, b, scales, criterion=self.criterion)
+            for p, x, b in zip(submodels, data.colloc, data.bcs)
         ]
         L_pde, L_dir, L_neu, L_rob = (sum(col) for col in zip(*terms))
         L_if_T, L_if_flux = _interface_losses(
@@ -218,6 +216,7 @@ class DeepRitzLoss(Loss):
     """
     domain_measures: tuple[float, ...] = eqx.field(static=True, default=())
     bc_measures: tuple[tuple[float, ...], ...] = eqx.field(static=True, default=())
+    sources: tuple = eqx.field(static=True, default=())
 
     @classmethod
     def from_data(
@@ -251,13 +250,14 @@ class DeepRitzLoss(Loss):
         else:
             bc_m = tuple(tuple(float(v) for v in row) for row in bc_measures)
 
-        return cls(criterion=criterion, domain_measures=dom_m, bc_measures=bc_m)
+        return cls(criterion=criterion, domain_measures=dom_m, bc_measures=bc_m, sources=tuple(sources))
+
 
     def __call__(self, model, data, step: int | jax.Array = 0):
         submodels = model.submodels
         n_doms = len(submodels)
         scales = data.scales
-        sources = data.sources if len(data.sources) == n_doms else (0.0,) * n_doms
+        sources = self.sources if len(self.sources) == n_doms else (0.0,) * n_doms
 
         first_colloc, *_ = data.colloc
         dim = first_colloc.shape[-1]
