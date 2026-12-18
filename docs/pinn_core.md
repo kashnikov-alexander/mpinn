@@ -16,14 +16,14 @@
 
 ## Классы
 
-### FCNet
+### MLP
 
 Полносвязная нейронная сеть (Fully Connected Network) для аппроксимации решения PDE.
 
 #### Конструктор
 
 ```python
-FCNet(din, dmid, dout, num_layers, activation, rngs)
+MLP(din, dmid, dout, num_layers, activation, rngs)
 ```
 
 **Параметры:**
@@ -66,10 +66,10 @@ __call__(x)
 
 ```python
 import flax.nnx as nnx
-from pinn_core import FCNet
+from pinn_core import MLP
 
 rngs = nnx.Rngs(42)
-net = FCNet(din=1, dmid=50, dout=1, num_layers=4, activation=nnx.tanh, rngs=rngs)
+net = MLP(din=1, dmid=50, dout=1, num_layers=4, activation=nnx.tanh, rngs=rngs)
 
 x = jnp.array([[0.5]])
 y = net(x)  # Прямой проход
@@ -91,7 +91,7 @@ PINN(net, opt, weights)
 
 | Параметр | Тип | Описание |
 |----------|-----|----------|
-| `net` | FCNet | Нейронная сеть |
+| `net` | MLP | Нейронная сеть |
 | `opt` | optax.GradientTransformation | Оптимизатор (например, `optax.adam()`) |
 | `weights` | list[float] | Веса для компонентов функции потерь [PDE, BC1, BC2, ...] |
 
@@ -201,12 +201,12 @@ fit(x_collocation, pde_fn, bc_fns, phys, epochs)
 **Пример:**
 
 ```python
-from pinn_core import PINN, FCNet
+from pinn_core import PINN, MLP
 from pde import line_1d
 from bc import dirichlet_bc
 import optax
 
-net = FCNet(1, 50, 1, 4, nnx.tanh, nnx.Rngs(0))
+net = MLP(1, 50, 1, 4, nnx.tanh, nnx.Rngs(0))
 pinn = PINN(net, optax.adam(1e-3), weights=[1.0, 1.0, 1.0])
 
 bc_left = lambda m: dirichlet_bc(m, 0.0, 300.0)
@@ -217,7 +217,7 @@ history, time = pinn.fit(
     pde_fn=line_1d,
     bc_fns=[bc_left, bc_right],
     phys=phys,
-    epochs=10000
+    epochs=10000,
 )
 ```
 
@@ -365,10 +365,11 @@ denormalize(data_norm, min_val, max_val)
 import jax.numpy as jnp
 import flax.nnx as nnx
 import optax
-from pinn_core import FCNet, PINN
+from pinn_core import MLP, PINN
 from pde import line_1d
 from bc import dirichlet_bc
 from geom import Interval
+
 
 # Физические параметры
 class Physics:
@@ -377,12 +378,12 @@ class Physics:
     T0 = 300.0
     T1 = 400.0
 
+
 phys = Physics()
 
 # Создание сети
 rngs = nnx.Rngs(0)
-net = FCNet(din=1, dmid=50, dout=1, num_layers=4, 
-            activation=nnx.tanh, rngs=rngs)
+net = MLP(din=1, dmid=50, dout=1, num_layers=4, activation=nnx.tanh, rngs=rngs)
 
 # PINN
 optimizer = optax.adam(1e-3)
@@ -403,7 +404,7 @@ history, training_time = pinn.fit(
     pde_fn=line_1d,
     bc_fns=[bc_left, bc_right],
     phys=phys,
-    epochs=10000
+    epochs=10000,
 )
 
 # Предсказание и оценка
@@ -411,6 +412,7 @@ x_test = jnp.linspace(0, 1, 100).reshape(-1, 1)
 T_pred = pinn.predict(x_test)
 
 from analytic import line_1d_dirichlet_exact
+
 T_exact = line_1d_dirichlet_exact(x_test.ravel(), phys)
 
 metrics, _, _ = pinn.evaluate(x_test, line_1d_dirichlet_exact, phys)
