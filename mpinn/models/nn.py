@@ -146,7 +146,7 @@ class PirateBlock(eqx.Module):
         self.fc1 = _init_linear_glorot(dmid, dmid, k1)
         self.fc2 = _init_linear_glorot(dmid, dmid, k2)
         self.fc3 = _init_linear_glorot(dmid, dmid, k3)
-        self.alpha = jnp.array(0.0, dtype=jnp.float32)
+        self.alpha = jnp.array(0.0)
         self.activation = activation
 
     def __call__(self, x: jax.Array, u: jax.Array, v: jax.Array) -> jax.Array:
@@ -319,7 +319,7 @@ class AdaptiveActivation(eqx.Module):
 
     def __init__(self, fn: Callable = jax.nn.tanh, a_init: float = 1.0):
         self.fn = fn
-        self.a = jnp.array(a_init, dtype=jnp.float32)
+        self.a = jnp.array(a_init)
 
     def __call__(self, x: jax.Array) -> jax.Array:
         return self.fn(self.a * x)

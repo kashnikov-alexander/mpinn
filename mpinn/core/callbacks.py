@@ -163,7 +163,7 @@ class AdaptiveWeights(Callback):
 
     def on_chunk_end(self, step: int, model, data, losses: jax.Array, aux: jax.Array):
         self._chunk_idx += 1
-        l_pde, _, l_dir, l_neu, l_rob, l_if_t, l_if_flux = jnp.mean(aux, axis=0)
+        l_pde, l_dir, l_neu, l_rob, l_if_t, l_if_flux = jnp.mean(aux, axis=0)
         all_comp = jnp.stack([l_pde, l_dir, l_neu, l_rob, l_if_t, l_if_flux])
 
         curr_w = jnp.asarray(model.weights, dtype=jnp.float32)
@@ -313,7 +313,7 @@ class ReLoBRaLoWeights(Callback):
         if int(step) < self.start_step:
             return model, data, False
 
-        l_pde, _, l_dir, l_neu, l_rob, l_if_t, l_if_flux = jnp.mean(aux, axis=0)
+        l_pde, l_dir, l_neu, l_rob, l_if_t, l_if_flux = jnp.mean(aux, axis=0)
         all_comp = jnp.stack([l_pde, l_dir, l_neu, l_rob, l_if_t, l_if_flux])
         curr_w = jnp.asarray(model.weights, dtype=jnp.float32)
         comp = jnp.maximum(all_comp[: len(curr_w)], 1e-12)
@@ -447,7 +447,7 @@ class GradNormWeights(Callback):
         def _comp_vec(p):
             m = model.with_trainable(eqx.combine(p, static))
             _, a = m.loss_fn(m, data, step)
-            l_pde, _, l_dir, l_neu, l_rob, l_if_t, l_if_flux = a
+            l_pde, l_dir, l_neu, l_rob, l_if_t, l_if_flux = a
             all_c = jnp.stack([l_pde, l_dir, l_neu, l_rob, l_if_t, l_if_flux])
             return all_c[: len(curr_w)]
 

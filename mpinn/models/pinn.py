@@ -101,7 +101,6 @@ class MPINN(eqx.Module):
             t_pred = jnp.where(mask, pinn(x).ravel(), t_pred)
         return t_pred.reshape(-1, 1)
 
-
     @classmethod
     def from_data(
         cls,
@@ -125,20 +124,14 @@ class MPINN(eqx.Module):
         first_colloc, *_ = data.colloc
         dim = getattr(first_geom, "dim", first_colloc.shape[-1])
         keys = jax.random.split(key, n_doms)
-        pinns = tuple(
-            PINN(
-                net=(
-                    ScaledNet.from_scales(base, data.scales)
-                    if data.scales is not None
-                    else (base := net_cls(dim, width, 1, n_layers, activation=activation, key=k))
-                ),
-                pde_fn=pde_fn,
-                lam=lam,
-            )
-            for (n_layers, width), lam, k in zip(archs, lams, keys)
-            if (base := net_cls(dim, width, 1, n_layers, activation=activation, key=k)) is not None
-        )
-        return cls(pinns=pinns, weights=weights, loss_fn=loss_fn)
+
+        pinn_list = []
+        for (n_layers, width), lam, k in zip(archs, lams, keys):
+            base = net_cls(dim, width, 1, n_layers, activation=activation, key=k)
+            net = ScaledNet.from_scales(base, data.scales) if data.scales is not None else base
+            pinn_list.append(PINN(net=net, pde_fn=pde_fn, lam=lam))
+
+        return cls(pinns=tuple(pinn_list), weights=weights, loss_fn=loss_fn)
 
     def __call__(self, x: jax.Array, domain_idx: int = 0) -> jax.Array:
         return self.pinns[domain_idx](x)
@@ -362,7 +355,6 @@ class AdaIPINN(eqx.Module):
             t_pred = jnp.where(mask, pinn(x).ravel(), t_pred)
         return t_pred.reshape(-1, 1)
 
-
     @classmethod
     def from_data(
         cls,
@@ -389,7 +381,7 @@ class AdaIPINN(eqx.Module):
         dim = getattr(first_geom, "dim", first_colloc.shape[-1])
 
         base_mlp = MLP(dim, width, 1, n_layers, activation=activation, key=key)
-        domain_slopes = jnp.ones((n_doms, n_layers - 1), dtype=jnp.float32)
+        domain_slopes = jnp.ones((n_doms, n_layers - 1), dtype=first_colloc.dtype)
         sc = data.scales
 
         return cls(

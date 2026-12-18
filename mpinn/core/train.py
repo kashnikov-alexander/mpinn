@@ -129,7 +129,6 @@ def fit(
     return curr_model, curr_state, history
 
 
-
 def fit_lbfgs(
     model: PINN | MPINN,
     data: MultiDomainData,
@@ -137,9 +136,21 @@ def fit_lbfgs(
     memory_size: int = 50,
     max_linesearch_steps: int = 20,
     frozen_step: int = 10_000_000,
+    start_step: int = 0,
 ):
     """Квазиньютоновский дожим второго порядка через optax.lbfgs после Adam."""
+    import warnings
+
     params, static = eqx.partition(model.trainable, _trainable_spec(model))
+    leaves = jax.tree.leaves(params)
+    if any(getattr(lf, "dtype", None) == jnp.float32 for lf in leaves):
+        warnings.warn(
+            "fit_lbfgs запущен с параметрами float32: линейный поиск может остановиться досрочно. "
+            "Рекомендуется включить jax.config.update('jax_enable_x64', True).",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
     tx = optax.lbfgs(memory_size=memory_size, linesearch=optax.scale_by_zoom_linesearch(max_linesearch_steps))
     opt_state = tx.init(params)
 
@@ -161,7 +172,7 @@ def fit_lbfgs(
 
     (final_p, final_st), (losses, aux_all) = _lbfgs_scan(params, opt_state)
     history = {
-        "steps": jnp.arange(1, int(n_steps) + 1),
+        "steps": jnp.arange(int(start_step) + 1, int(start_step) + int(n_steps) + 1),
         "total_loss": losses,
         "loss_components": aux_all,
     }

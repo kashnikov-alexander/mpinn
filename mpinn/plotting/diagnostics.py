@@ -4,32 +4,40 @@ from __future__ import annotations
 import os
 import matplotlib.pyplot as plt
 import numpy as np
-
+from collections.abc import Sequence
+from typing import NamedTuple
 
 _LOSS_PALETTE = ("#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#8c564b", "#e377c2")
+
+class LossIndices(NamedTuple):
+    """Неизменяемая карта стандартных индексов слагаемых функции потерь."""
+    PDE: int = 0
+    BC1: int = 1
+    BC2: int = 2
+    BC3: int = 3
+    if_T: int = 4
+    if_flux: int = 5
+
+
+DEFAULT_LOSS_LABELS = LossIndices()
 
 
 def plot_loss_history(
     history,
-    labels: dict[str, int] | None = None,
+    labels: LossIndices | dict[str, int] | Sequence[str] | None = None,
     title: str = "Динамика функции потерь",
     save_path: str | None = None,
     figsize: tuple[float, float] = (10, 5),
+    show: bool = True,
 ):
     """Отрисовка истории обучения (поддерживает словарь `history` из `fit` и 2D-массив `loss_components`)."""
-    import matplotlib.pyplot as plt
-    import numpy as np
-
-    default_labels = {
-        "loss_pde": 0,
-        "loss_bc": 1,
-        "loss_dir": 2,
-        "loss_neu": 3,
-        "loss_rob": 4,
-        "loss_if_T": 5,
-        "loss_if_flux": 6,
-    }
-    comp_labels = labels if labels is not None else default_labels
+    raw_labels = DEFAULT_LOSS_LABELS if labels is None else labels
+    if hasattr(raw_labels, "_asdict"):
+        comp_items = list(raw_labels._asdict().items())
+    elif isinstance(raw_labels, dict):
+        comp_items = list(raw_labels.items())
+    else:
+        comp_items = [(name, idx) for idx, name in enumerate(raw_labels)]
 
     fig, ax = plt.subplots(figsize=figsize)
 
@@ -40,7 +48,7 @@ def plot_loss_history(
         comps = history.get("loss_components")
         if comps is not None:
             comps_np = np.asarray(comps)
-            for name, idx in comp_labels.items():
+            for name, idx in comp_items:
                 if idx < comps_np.shape[1] and np.any(comps_np[:, idx] > 0):
                     ax.semilogy(steps, np.maximum(comps_np[:, idx], 1e-16), label=name, alpha=0.85)
     else:
@@ -49,7 +57,7 @@ def plot_loss_history(
         if arr.ndim == 1:
             ax.semilogy(steps, np.maximum(arr, 1e-16), label="Total Loss", linewidth=2.0)
         else:
-            for name, idx in comp_labels.items():
+            for name, idx in comp_items:
                 if idx < arr.shape[1] and np.any(arr[:, idx] > 0):
                     ax.semilogy(steps, np.maximum(arr[:, idx], 1e-16), label=name, alpha=0.85)
 
@@ -60,8 +68,14 @@ def plot_loss_history(
     ax.legend(loc="best")
     fig.tight_layout()
     if save_path:
+        parent = os.path.dirname(save_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         fig.savefig(save_path, dpi=200, bbox_inches="tight")
-    plt.show()
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
     return fig, ax
 
 
@@ -71,10 +85,9 @@ def plot_caml_offsets(
     title: str = "Динамика константных сдвигов C_m (CAML)",
     save_path: str | None = None,
     figsize: tuple[float, float] = (9, 4.2),
+    show: bool = True,
 ):
     """Отрисовка траектории константных сдвигов C_0, ..., C_{M-1} из CAMLWrapper."""
-    import matplotlib.pyplot as plt
-
     steps, vals = model.offsets_history
     if len(steps) == 0:
         raise ValueError("История сдвигов C пуста: сначала обучите модель через fit(...).")
@@ -91,7 +104,12 @@ def plot_caml_offsets(
     ax.legend(loc="best")
     fig.tight_layout()
     if save_path:
+        parent = os.path.dirname(save_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         fig.savefig(save_path, dpi=200, bbox_inches="tight")
-    plt.show()
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
     return fig, ax
-

@@ -97,7 +97,7 @@ class Loss(eqx.Module):
 
     @staticmethod
     def _assemble(weights: tuple, aux: tuple, pde_gate: float | jax.Array = 1.0):
-        L_pde, _, L_dir, L_neu, L_rob, L_if_T, L_if_flux = aux
+        L_pde, L_dir, L_neu, L_rob, L_if_T, L_if_flux = aux
         w_pde, w_dir, w_neu, w_rob, w_if_T, w_if_flux = weights
         total = (
             (w_pde * pde_gate) * L_pde
@@ -130,8 +130,9 @@ class StandardLoss(Loss):
             submodels, data.interfaces, scales, L_pde.dtype, criterion=self.criterion
         )
 
-        aux = (L_pde, L_dir + L_neu + L_rob, L_dir, L_neu, L_rob, L_if_T, L_if_flux)
+        aux = (L_pde, L_dir, L_neu, L_rob, L_if_T, L_if_flux)
         return self._assemble(model.loss_weights, aux)
+
 
 
 class CAMLGateLoss(StandardLoss):
@@ -224,6 +225,7 @@ class DeepRitzLoss(Loss):
         data,
         domain_measures: tuple[float, ...] | list[float] | None = None,
         bc_measures: tuple[tuple[float, ...], ...] | list[list[float]] | None = None,
+        sources: tuple | list = (),
         criterion: Callable = mse,
         seed: int = 0,
     ) -> "DeepRitzLoss":
@@ -251,7 +253,6 @@ class DeepRitzLoss(Loss):
             bc_m = tuple(tuple(float(v) for v in row) for row in bc_measures)
 
         return cls(criterion=criterion, domain_measures=dom_m, bc_measures=bc_m, sources=tuple(sources))
-
 
     def __call__(self, model, data, step: int | jax.Array = 0):
         submodels = model.submodels
@@ -323,7 +324,8 @@ class DeepRitzLoss(Loss):
         pi_norm = (pi_int + pi_nat_bc) / max(float(energy_scale), 1e-12)
         zero = jnp.array(0.0, dtype=dtype)
         # Потоки Неймана и интерфейсные потоки выполняются вариационно (не требуют штрафов)
-        aux = (pi_norm, L_dir, L_dir, pi_nat_bc / max(float(energy_scale), 1e-12), zero, L_if_T, zero)
-        w_pde, w_dir, _, _, _, w_if_T, _ = model.loss_weights
+        aux = (pi_norm, L_dir, pi_nat_bc / max(float(energy_scale), 1e-12), zero, L_if_T, zero)
+        w_pde, w_dir, _, _, w_if_T, _ = model.loss_weights
         total = w_pde * pi_norm + w_dir * L_dir + w_if_T * L_if_T
         return total, aux
+

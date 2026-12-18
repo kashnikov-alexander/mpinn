@@ -78,7 +78,7 @@ def test_1d_two_layer_wall_convergence_and_io(tmp_path, rng_key):
     tx = optax.adam(2e-3)
     trained, opt_state, history = fit(mpinn, data, tx, n_epochs=600)
     assert history["total_loss"].shape == (600,)
-    assert history["loss_components"].shape == (600, 7)
+    assert history["loss_components"].shape == (600, 6)
 
     metrics, preds_before, _ = evaluate(trained, data)
     assert metrics["rl2"] < 0.02
