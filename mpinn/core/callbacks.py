@@ -166,7 +166,7 @@ class AdaptiveWeights(Callback):
         l_pde, l_dir, l_neu, l_rob, l_if_t, l_if_flux = jnp.mean(aux, axis=0)
         all_comp = jnp.stack([l_pde, l_dir, l_neu, l_rob, l_if_t, l_if_flux])
 
-        curr_w = jnp.asarray(model.weights, dtype=jnp.float32)
+        curr_w = jnp.asarray(model.weights, dtype=aux.dtype)
         comp = all_comp[: len(curr_w)]
 
         if self.init_losses is None:
@@ -238,20 +238,19 @@ class AdaptiveCollocation(Callback):
 
         submodels = model.submodels
         n_doms = len(submodels)
-        sources = data.sources if len(data.sources) == n_doms else (0.0,) * n_doms
         pde_scale = data.scales.pde_scale if data.scales is not None else 1.0
 
         keys = jax.random.split(self.rng, 2 * n_doms + 1)
         self.rng = keys[-1]
 
         new_colloc = []
-        for i, (pinn_i, geom_i, old_pts, src_i) in enumerate(
-            zip(submodels, data.geometries, data.colloc, sources)
+        for i, (pinn_i, geom_i, old_pts) in enumerate(
+            zip(submodels, data.geometries, data.colloc)
         ):
             k_cand = keys[2 * i]
             k_draw = keys[2 * i + 1]
             cand_pts = geom_i.sample_interior(self.n_candidates, rng=k_cand, method="random")
-            res = jnp.abs(pinn_i.pde_fn(pinn_i.net, cand_pts, pinn_i.lam, src_i).ravel()) / pde_scale
+            res = jnp.abs(pinn_i.pde_fn(pinn_i.net, cand_pts, pinn_i.lam).ravel()) / pde_scale
             err_k = res ** self.k
             probs = err_k / jnp.maximum(jnp.mean(err_k), 1e-12) + self.c
             probs = probs / jnp.sum(probs)
@@ -315,7 +314,7 @@ class ReLoBRaLoWeights(Callback):
 
         l_pde, l_dir, l_neu, l_rob, l_if_t, l_if_flux = jnp.mean(aux, axis=0)
         all_comp = jnp.stack([l_pde, l_dir, l_neu, l_rob, l_if_t, l_if_flux])
-        curr_w = jnp.asarray(model.weights, dtype=jnp.float32)
+        curr_w = jnp.asarray(model.weights, dtype=aux.dtype)
         comp = jnp.maximum(all_comp[: len(curr_w)], 1e-12)
 
         if self.init_losses is None:
@@ -436,7 +435,7 @@ class GradNormWeights(Callback):
         if int(step) < self.start_step or (self._chunk_idx % self.every_chunks != 0):
             return model, data, False
 
-        curr_w = jnp.asarray(model.weights, dtype=jnp.float32)
+        curr_w = jnp.asarray(model.weights, dtype=aux.dtype)
         active = curr_w > 0.0
         if int(jnp.sum(active)) <= 1:
             return model, data, False

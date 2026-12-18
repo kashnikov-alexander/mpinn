@@ -60,7 +60,7 @@ def solve_caml_offsets(model, data, reg: float = 1e-8) -> jax.Array:
         rows_b.append(b)
 
     if not rows_A:
-        return jnp.zeros((n_doms,), dtype=jnp.float32)
+        return jnp.zeros((n_doms,), dtype=jnp.result_type(float))
 
     A_full = jnp.concatenate(rows_A, axis=0)
     b_full = jnp.concatenate(rows_b, axis=0)
@@ -92,7 +92,8 @@ class _CAMLLoss(StandardLoss):
     freeze_offsets: bool = eqx.field(static=True, default=False)
 
     def gate(self, step: int | jax.Array) -> jax.Array:
-        return jnp.clip((jnp.asarray(step, dtype=jnp.float32) - self.td) / jnp.maximum(self.tr, 1), 0.0, 1.0)
+        dtype = jnp.result_type(float)
+        return jnp.clip((jnp.asarray(step, dtype=dtype) - self.td) / jnp.maximum(self.tr, 1), 0.0, 1.0)
 
     def __call__(self, wrapper: "CAMLWrapper", data, step: int | jax.Array = 0):
         target = wrapper if self.freeze_offsets else wrapper.apply_caml_offsets(data)
@@ -120,7 +121,7 @@ class CAMLWrapper(eqx.Module):
         criterion: Callable = mse,
     ):
         self.model = model
-        self.offsets = jnp.zeros((model.n_domains,), dtype=jnp.float32)
+        self.offsets = jnp.zeros((model.n_domains,), dtype=jnp.result_type(float))
         self.loss_fn = _CAMLLoss(criterion=criterion, td=int(td), tr=int(tr), freeze_offsets=False)
         self.c_history = ()
 

@@ -59,8 +59,9 @@ class _ParametricLoss(Loss):
 
     def __call__(self, wrapper: "ParametricWrapper", data, step: int | jax.Array = 0):
         key = jax.random.fold_in(jax.random.PRNGKey(wrapper.seed), step)
-        bounds = jnp.asarray(wrapper.lam_bounds, dtype=jnp.float32)
-        u = jax.random.uniform(key, shape=(len(bounds),))
+        dtype = jnp.result_type(float)
+        bounds = jnp.asarray(wrapper.lam_bounds, dtype=dtype)
+        u = jax.random.uniform(key, shape=(len(bounds),), dtype=dtype)
         lams = jnp.exp(jnp.log(bounds[:, 0]) + u * (jnp.log(bounds[:, 1]) - jnp.log(bounds[:, 0])))
         sampled = wrapper.with_lams(lams)
         return self.base_loss(sampled.model, data, step)
@@ -89,8 +90,9 @@ class ParametricWrapper(eqx.Module):
         seed: int = 0,
     ):
         bounds_t = tuple((float(lo), float(hi)) for lo, hi in lam_bounds)
-        log_min = jnp.log(jnp.array([lo for lo, _ in bounds_t], dtype=jnp.float32))
-        log_max = jnp.log(jnp.array([hi for _, hi in bounds_t], dtype=jnp.float32))
+        dtype = jnp.result_type(float)
+        log_min = jnp.log(jnp.array([lo for lo, _ in bounds_t], dtype=dtype))
+        log_max = jnp.log(jnp.array([hi for _, hi in bounds_t], dtype=dtype))
         mid_lams = jnp.exp(0.5 * (log_min + log_max))
         rng = key if key is not None else jax.random.PRNGKey(seed)
 
